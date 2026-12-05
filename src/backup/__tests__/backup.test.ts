@@ -270,7 +270,7 @@ describe('createBackup / readBackup', () => {
     expect(contents.events).toEqual(events);
   });
 
-  it('carries the months an expense without a charge day was marked as paid', async () => {
+  it('carries the months an expense was marked as paid, with or without a charge day', async () => {
     const gym: BudgetItemRecord = {
       id: 'b5',
       kind: 'expense',
@@ -284,13 +284,27 @@ describe('createBackup / readBackup', () => {
       paidMonths: ['2026-10', '2026-12'],
       ...stamp,
     };
+    // Paid in advance: before its charge day.
+    const insurance: BudgetItemRecord = {
+      id: 'b6',
+      kind: 'expense',
+      name: 'Seguro',
+      amount: 300_000,
+      currency: 'MXN',
+      category: 'other',
+      month: '2026-10',
+      repeat: 'yearly',
+      dueDay: 20,
+      paidMonths: ['2026-10'],
+      ...stamp,
+    };
     const { text } = await createBackup(
-      { ...data, budgetItems: [...budgetItems, gym] },
+      { ...data, budgetItems: [...budgetItems, gym, insurance] },
       PASSWORD,
       FAST,
     );
     const contents = await readBackup(text, PASSWORD);
-    expect(contents.budgetItems.at(-1)).toEqual(gym);
+    expect(contents.budgetItems.slice(-2)).toEqual([gym, insurance]);
   });
 
   it('keeps the link between a movement and its budget item', async () => {
@@ -333,12 +347,21 @@ describe('createBackup / readBackup', () => {
       { ...validPayload(), budgetItems: [{ ...budgetItems[0], skippedMonths: ['2026-11'] }] }, // income
       { ...validPayload(), budgetItems: [{ ...budgetItems[1], skippedMonths: ['2026-1'] }] },
       { ...validPayload(), budgetItems: [{ ...budgetItems[0], paidMonths: ['2026-11'] }] }, // income
-      { ...validPayload(), budgetItems: [{ ...budgetItems[1], paidMonths: ['2026-11'] }] }, // has a day
-      // Paid in a month it was skipped.
+      // Yearly without a charge day.
       {
         ...validPayload(),
-        budgetItems: [{ ...budgetItems[1], dueDay: undefined, paidMonths: ['2026-12'] }],
+        budgetItems: [
+          {
+            ...budgetItems[1],
+            repeat: 'yearly',
+            dueDay: undefined,
+            skippedMonths: undefined,
+            paidMonths: ['2026-10'],
+          },
+        ],
       },
+      // Paid in a month it was skipped.
+      { ...validPayload(), budgetItems: [{ ...budgetItems[1], paidMonths: ['2026-12'] }] },
       { ...validPayload(), budgetItems: [{ ...budgetItems[1], repeat: 'weekly' }] }, // no first date
       { ...validPayload(), budgetItems: [{ ...budgetItems[1], dueDay: 32 }] },
       { ...validPayload(), budgetItems: [{ ...budgetItems[1], dueDay: '5' }] },

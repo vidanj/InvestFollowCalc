@@ -145,7 +145,7 @@ const budgetIssueMessages: Record<BudgetIssueCode, string> = {
   INVALID_FIRST_DATE: 'Escribe la fecha del primer cargo; debe caer en el mes inicial.',
   INVALID_SKIP: 'Solo los gastos que se repiten cada mes o cada semana se pueden omitir en un mes.',
   INVALID_PAID:
-    'Solo un gasto que se repite cada mes y no tiene día del cargo se marca como ya pagado, y no en un mes que no lo pagas.',
+    'Solo un gasto que se repite cada mes, o cada año con día del cargo, se marca como pagado, y no en un mes que no lo pagas.',
   INVALID_DUE_DAY:
     'El día del cargo va del 1 al 31 y solo aplica a gastos que se repiten cada mes o cada año.',
   END_WITHOUT_RECURRING: 'Solo un concepto que se repite puede tener mes final.',
@@ -343,6 +343,7 @@ export const strings = {
     chargeDay: (date: IsoDate) => `Día ${Number(date.slice(8))}`,
     chargeDayPassed: 'ya pasó',
     chargeDayPaid: 'ya pagado',
+    chargeDayPrepaid: 'pagado por adelantado',
     pendingFromToday: (amount: string) => `Falta por cobrarse de hoy a fin de mes: ${amount}.`,
     noDueDayNote:
       'Los gastos sin día fijo se cuentan desde el día 1 y siguen pendientes hasta que marques "Ya lo pagué" en la lista. También puedes editarlos para ponerles el día del cargo.',
@@ -366,6 +367,8 @@ export const strings = {
     skippedDetail: (amount: string) => `Omitido este mes: no cuentan ${amount}`,
     paidLabel: 'Ya lo pagué',
     paidAria: (name: string, month: string) => `Ya pagué ${name} en ${month}`,
+    prepaidLabel: 'Pago adelantado',
+    prepaidAria: (name: string, month: string) => `Pagué por adelantado ${name} en ${month}`,
     paymentNumbers: (numbers: number[], total: number) =>
       numbers.length === 1
         ? `Pago ${numbers[0]} de ${total}`

@@ -174,11 +174,15 @@ const itemArb: fc.Arbitrary<BudgetItem> = fc
         [...offsets].sort((a, b) => a - b).map((offset) => addMonthsToYearMonth(month, offset));
       // Monthly and weekly expenses may skip some months.
       const skippedMonths = monthsAt(skips);
-      // Monthly expenses without a charge day may be marked as paid, never in a skipped month.
+      // Monthly expenses (with a day: paid in advance) may be marked as paid, never in a skipped
+      // month; yearly ones with a day, in the months they are due.
       const paidMonths =
-        repeat === 'monthly' && dueDay === null
+        repeat === 'monthly'
           ? monthsAt(paid.filter((offset) => !skips.includes(offset)))
-          : [];
+          : repeat === 'yearly' && dueDay !== null
+            ? monthsAt([...new Set(paid.map((offset) => offset - (offset % 12)))])
+            : [];
+      const paidPart = paidMonths.length > 0 ? { paidMonths } : {};
       return repeat === 'monthly' || repeat === 'weekly'
         ? {
             ...base,
@@ -186,9 +190,9 @@ const itemArb: fc.Arbitrary<BudgetItem> = fc
             kind,
             category,
             ...(skippedMonths.length > 0 ? { skippedMonths } : {}),
-            ...(paidMonths.length > 0 ? { paidMonths } : {}),
+            ...paidPart,
           }
-        : { ...base, ...withDay, kind, category };
+        : { ...base, ...withDay, kind, category, ...paidPart };
     },
   );
 
@@ -264,19 +268,20 @@ describe('budget invariants', () => {
               expect(day.amount).toBe(day.charges.reduce((s, c) => s + c.amount, 0));
               expect(day.cumulative).toBe(previous + day.amount);
               previous = day.cumulative;
-              // Only charges without a day can be marked as paid.
-              if (day.date !== null) {
-                expect(toYearMonth(day.date)).toBe(month);
-                expect(day.paid).toBe(false);
-              }
-              // Undated charges first (the paid ones before the rest), then each date of the
-              // month once, in order.
+              if (day.date !== null) expect(toYearMonth(day.date)).toBe(month);
+              // Only expenses are marked as paid; credit payments pass on their date.
+              if (day.paid) expect(day.charges.every((c) => c.source.kind === 'item')).toBe(true);
+              // Undated charges first, then the dates of the month in order. Each date (or the
+              // undated charges) at most twice: the paid ones before the rest.
               const before = days[i - 1];
               if (before === undefined) return;
-              if (day.date === null) {
-                expect([before.date, before.paid, day.paid]).toEqual([null, true, false]);
-              } else if (before.date !== null) {
-                expect(compareIsoDates(before.date, day.date)).toBe(-1);
+              if (before.date === day.date) {
+                expect([before.paid, day.paid]).toEqual([true, false]);
+              } else {
+                expect(day.date).not.toBeNull();
+                if (before.date !== null && day.date !== null) {
+                  expect(compareIsoDates(before.date, day.date)).toBe(-1);
+                }
               }
             });
           }

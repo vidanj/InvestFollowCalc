@@ -191,21 +191,37 @@ describe('marking a month as paid', () => {
     expect(unskipped).toMatchObject({ skippedMonths: ['2026-10'], paidMonths: ['2026-12'] });
   });
 
-  it('only for monthly expenses without a charge day', async () => {
+  it('marks a monthly or yearly expense with a charge day as paid in advance', async () => {
     const withDay = await repo.addBudgetItem({ ...rent, dueDay: 5 });
+    expect((await repo.setPaid(withDay.id, '2026-11', true)).paidMonths).toEqual(['2026-11']);
+    const yearly = await repo.addBudgetItem({ ...rent, repeat: 'yearly', dueDay: 20 });
+    expect((await repo.setPaid(yearly.id, '2027-01', true)).paidMonths).toEqual(['2027-01']);
+    expect(await repo.setPaid(yearly.id, '2027-01', false)).not.toHaveProperty('paidMonths');
+  });
+
+  it('not for weekly expenses, yearly ones without a day or income', async () => {
     const weekly = await repo.addBudgetItem({
       ...rent,
       repeat: 'weekly',
       month: '2026-10',
       firstDate: '2026-10-02',
     });
-    for (const { id } of [withDay, weekly]) {
+    const yearly = await repo.addBudgetItem({ ...rent, repeat: 'yearly' });
+    const salary = await repo.addBudgetItem({
+      kind: 'income',
+      name: 'Sueldo',
+      amount: 1,
+      currency: 'MXN',
+      month: '2026-01',
+      repeat: 'monthly',
+    });
+    for (const { id } of [weekly, yearly, salary]) {
       await expectRepositoryError(repo.setPaid(id, '2026-10', true), 'INVALID_BUDGET_ITEM');
     }
     await expectRepositoryError(repo.setPaid('nope', '2026-10', true), 'BUDGET_ITEM_NOT_FOUND');
   });
 
-  it('a change from a month on splits the paid months; a charge day drops them', async () => {
+  it('a change from a month on splits the paid months; a charge day keeps them', async () => {
     const item = await repo.addBudgetItem({ ...rent, paidMonths: ['2026-05', '2026-12'] });
     const next = await repo.updateBudgetItem(
       item.id,
@@ -214,8 +230,15 @@ describe('marking a month as paid', () => {
     );
     expect(next.paidMonths).toEqual(['2026-12']);
     expect((await repo.getBudgetItem(item.id))?.paidMonths).toEqual(['2026-05']);
+    const withDay = await repo.updateBudgetItem(next.id, {
+      ...rent,
+      month: '2026-10',
+      dueDay: 5,
+      paidMonths: ['2026-12'],
+    });
+    expect(withDay).toMatchObject({ dueDay: 5, paidMonths: ['2026-12'] });
     await expectRepositoryError(
-      repo.updateBudgetItem(next.id, { ...rent, dueDay: 5, paidMonths: ['2026-12'] }),
+      repo.updateBudgetItem(next.id, { ...rent, repeat: 'yearly', paidMonths: ['2026-12'] }),
       'INVALID_BUDGET_ITEM',
     );
   });

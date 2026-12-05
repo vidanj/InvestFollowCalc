@@ -310,6 +310,14 @@ Se reportaron al usuario al cerrar cada fase; cualquiera puede revertirse si no 
     casillas se excluyen: marcar una desmarca la otra (un mes nunca está en ambas listas). Ponerle
     día del cargo o cambiar la repetición descarta los meses pagados. Campo opcional y aditivo: no
     cambia índices de Dexie ni `SCHEMA_VERSION`.
+  - **"Pago adelantado"** (pedido después, decidido con el usuario el 2026-12-05): misma idea para
+    los gastos **mensuales y anuales con día del cargo**, por si se pagan antes de ese día. Reusa
+    `paidMonths` (sin campo nuevo ni cambio de `SCHEMA_VERSION`). La casilla sólo se muestra
+    mientras el día no ha pasado (mes actual hasta el día del cargo, incluido, y meses siguientes)
+    o si ya está marcada. En la tabla por día el cargo se queda en su día, en su propia fila
+    atenuada "Día N · pagado por adelantado", antes de lo pendiente de ese día. Los pagos de
+    créditos no se marcan. Al editar, los meses pagados ya no se descartan por ponerle o quitarle
+    el día: se conservan mientras se pueda marcar y sólo en los meses en que todavía se cobra.
   - **Retiros mayores al saldo** (decidido por el usuario el 2026-10-25: rechazarlos): un retiro sin
     saldo después no puede exceder el saldo conocido. Se valida al escribir (registrar, editar,
     borrar) y sólo bloquea violaciones nuevas; los datos y respaldos anteriores se siguen leyendo. El

@@ -191,22 +191,30 @@ describe('budget item form', () => {
       category: 'health' as const,
       month: '2026-01',
       repeat: 'monthly' as const,
-      paidMonths: ['2026-10'],
+      paidMonths: ['2026-10', '2027-01'],
     };
     const values = valuesFromItem(gym);
     expect(emptyBudgetItemValues('expense', '2026-10', TODAY).paidMonths).toEqual([]);
-    const kept = parseBudgetItemForm(values);
-    expect(kept.ok && kept.draft.paidMonths).toEqual(['2026-10']);
-    // A charge day, another repeat or turning it into income: it can no longer be marked.
+    const paidMonthsOf = (changed: typeof values) => {
+      const parsed = parseBudgetItemForm(changed);
+      expect(parsed.ok, JSON.stringify(changed)).toBe(true);
+      return parsed.ok ? parsed.draft.paidMonths : 'invalid';
+    };
+    expect(paidMonthsOf(values)).toEqual(['2026-10', '2027-01']);
+    // With a charge day they stay paid (in advance).
+    expect(paidMonthsOf({ ...values, dueDay: '5' })).toEqual(['2026-10', '2027-01']);
+    // Only the months it is still charged in: yearly in January, or until its last month.
+    expect(paidMonthsOf({ ...values, repeat: 'yearly', dueDay: '5' })).toEqual(['2027-01']);
+    expect(paidMonthsOf({ ...values, hasEnd: true, endMonth: '2026-12' })).toEqual(['2026-10']);
+    expect(paidMonthsOf({ ...values, month: '2026-11' })).toEqual(['2027-01']);
+    // Yearly without a day, weekly or income: it can no longer be marked.
     for (const changed of [
-      { ...values, dueDay: '5' },
       { ...values, repeat: 'yearly' as const },
       { ...values, repeat: 'weekly' as const, firstDate: '2026-01-07' },
       { ...values, kind: 'income' as const },
+      { ...values, month: '2027-02' },
     ]) {
-      const parsed = parseBudgetItemForm(changed);
-      expect(parsed.ok, JSON.stringify(changed)).toBe(true);
-      expect(parsed.ok && parsed.draft).not.toHaveProperty('paidMonths');
+      expect(paidMonthsOf(changed), JSON.stringify(changed)).toBeUndefined();
     }
   });
 

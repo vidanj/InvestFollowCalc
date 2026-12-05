@@ -430,7 +430,7 @@ export class Repository {
 
   /**
    * Marks a monthly or weekly expense as not paid in `month` (`skip`), or counted again. Skipping
-   * a month clears "already paid" in it.
+   * a month clears its paid mark in it.
    */
   async setSkipped(id: string, month: YearMonth, skip: boolean): Promise<BudgetItemRecord> {
     return this.markMonths(id, (current) => {
@@ -443,8 +443,9 @@ export class Repository {
   }
 
   /**
-   * Marks a monthly expense without a charge day as already paid in `month` (`paid`), or pending
-   * again. Paying a month clears "not paid this month" in it.
+   * Marks a monthly expense, or a yearly one with a charge day, as paid in `month` (`paid`):
+   * "already paid" without a day, "paid in advance" with one. Or pending again. Paying a month
+   * clears "not paid this month" in it.
    */
   async setPaid(id: string, month: YearMonth, paid: boolean): Promise<BudgetItemRecord> {
     return this.markMonths(id, (current) => {

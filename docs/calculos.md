@@ -149,12 +149,20 @@ El código está en [src/domain/budget.ts](../src/domain/budget.ts).
   y al mes siguiente vuelve a contar solo. Sigue apareciendo en la lista para poder desmarcarlo. No
   aplica a gastos anuales, de una sola vez ni a ingresos.
 - Un gasto **mensual sin día del cargo** (por ejemplo, uno que pagas en días distintos cada mes) se
-  puede marcar como **"Ya lo pagué"** en la lista del mes. **No cambia ningún total**: sigue contando
+  puede marcar como **"Ya lo pagué"** en la lista del mes, en cualquier mes. **No cambia ningún total**: sigue contando
   en los gastos, en lo que te queda y en los cargos fijos, porque sí se gastó. Sólo deja de estar
   pendiente (ver "Cargos fijos por día") y al mes siguiente vuelve a estar pendiente solo. "Ya lo
-  pagué" y "No lo pago este mes" se excluyen: marcar una desmarca la otra en ese mes. No aplica a
-  gastos con día del cargo (ese día pasa solo), semanales, anuales, de una sola vez ni a ingresos;
-  si le pones día del cargo o cambias su repetición, se descartan los meses marcados como pagados.
+  pagué" y "No lo pago este mes" se excluyen: marcar una desmarca la otra en ese mes.
+- Un gasto **mensual o anual con día del cargo** se puede marcar como **"Pago adelantado"** si lo
+  pagas antes de ese día. Funciona igual que "Ya lo pagué": **no cambia ningún total**, sólo deja
+  de estar pendiente ese mes, y se excluye con "No lo pago este mes". La casilla sólo aparece
+  mientras el día del cargo no ha pasado (en el mes actual hasta ese día, incluido, y en los meses
+  siguientes), o si ya está marcada, para poder desmarcarla. En un gasto anual, sólo en su mes.
+- Ni "Ya lo pagué" ni "Pago adelantado" aplican a gastos semanales, anuales sin día, de una sola
+  vez ni a ingresos. Al editar un concepto, los meses marcados como pagados se conservan mientras
+  se pueda seguir marcando y sólo en los meses en que todavía se cobra: ponerle o quitarle el día
+  del cargo los conserva (ese mes sigue pagado); cambiarlo a anual deja sólo los de su mes; a
+  semanal, anual sin día o ingreso, se descartan.
 - Cambiar un concepto que se repite "desde este mes" no toca los meses anteriores: el concepto
   original termina el mes anterior y la versión nueva empieza en el mes que se está viendo (uno
   semanal conserva su día de la semana). Lo mismo al "dejar de repetir desde este mes".
@@ -209,26 +217,33 @@ ten antes del día D = suma de los cargos fijos del día 1 al día D (incluido)
 - Los gastos **sin día fijo** van primero y se cuentan desde el día 1, para no quedarse cortos. Los
   que marcaste como **"Ya lo pagué"** ese mes van en su propia fila ("Sin día fijo · ya pagado"),
   antes que los demás sin día; siguen sumando en el acumulado.
+- Los que marcaste como **"Pago adelantado"** se quedan en su día, en su propia fila atenuada ("Día
+  20 · pagado por adelantado"), antes de los demás cargos de ese día; también siguen sumando en el
+  acumulado. Los pagos de créditos no se marcan.
 - No se restan los ingresos que lleguen durante el mes: es lo que necesitas tener ya en la cuenta.
 - El último acumulado es igual a los **cargos fijos** del mes.
 - En el mes actual, los días anteriores a hoy se marcan como "ya pasó" y se muestra lo que **falta
-  por cobrarse** de hoy a fin de mes: los cargos de hoy en adelante más los que no tienen día y no
-  marcaste como pagados (no se sabe si ya se cobraron):
+  por cobrarse** de hoy a fin de mes: los cargos de hoy en adelante más los que no tienen día (no se
+  sabe si ya se cobraron), sin los que marcaste como pagados:
 
   ```
-  falta por cobrarse = cargos con día ≥ hoy + cargos sin día − cargos sin día marcados como pagados
+  falta por cobrarse = cargos con día ≥ hoy + cargos sin día − cargos marcados como pagados
+                       (sin día, o con día ≥ hoy)
   ```
 
 Ejemplo (noviembre de 2026): gimnasio 500 sin día, renta 8,000 el día 1, crédito 1,000 el día 20 e
 internet 600 el día 31 → sin día: 500; día 1: 8,500; día 20: 9,500; día 30: 10,100. El 15 de
 noviembre falta por cobrarse 500 + 1,000 + 600 = 2,100. Si ese día marcas el gimnasio como "Ya lo
-pagué", falta 1,000 + 600 = 1,600; los cargos fijos siguen siendo 10,100.
+pagué", falta 1,000 + 600 = 1,600; si además marcas el internet como "Pago adelantado", falta
+1,000. Los cargos fijos siguen siendo 10,100 y el internet sigue en el día 30 ("pagado por
+adelantado").
 
 Las pruebas verifican con cientos de presupuestos aleatorios que **te queda = ingresos − gastos**,
 que **la suma de las categorías = gastos**, que **cargos fijos = gastos − gastos de una sola vez**,
 que **el último acumulado por día = cargos fijos** (y nunca baja de un día al siguiente), que **lo
-pendiente desde el día 1 = cargos fijos − lo marcado como pagado** (un gasto pagado sigue contando
-en los gastos) y que un concepto semanal cae **52 o 53 veces** en cualquier periodo de 12 meses.
+pendiente desde el día 1 = cargos fijos − lo marcado como pagado** (un gasto pagado, sin día o
+por adelantado, sigue contando en los gastos; un día aparece a lo más dos veces: primero lo
+pagado) y que un concepto semanal cae **52 o 53 veces** en cualquier periodo de 12 meses.
 
 ## Tu año
 

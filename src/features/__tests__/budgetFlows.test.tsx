@@ -502,6 +502,75 @@ describe('repeats, fixed charges and the year', () => {
     }
   });
 
+  it('marks an expense with a day as paid in advance until its day passes', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 10, 15, 12)); // November 15, 2026
+    try {
+      const repository = createTestRepository();
+      const expense = {
+        kind: 'expense' as const,
+        currency: 'MXN' as const,
+        category: 'services' as const,
+        month: '2026-08',
+        repeat: 'monthly' as const,
+      };
+      await repository.addBudgetItem({ ...expense, name: 'Renta', amount: 800_000, dueDay: 1 });
+      const internet = await repository.addBudgetItem({
+        ...expense,
+        name: 'Internet',
+        amount: 60_000,
+        dueDay: 20,
+      });
+      await repository.addBudgetItem({
+        ...expense,
+        name: 'Seguro',
+        amount: 300_000,
+        month: '2026-11',
+        repeat: 'yearly',
+        dueDay: 25,
+      });
+      const { user } = renderRoute('/budget?month=2026-11', repository);
+      const november = formatMonth('2026-11');
+      const prepaidBox = (name: string, month = november) =>
+        screen.queryByRole('checkbox', { name: b.prepaidAria(name, month) });
+
+      expect(await screen.findByText(b.pendingFromToday('$3,600.00'))).toBeVisible();
+      // The rent's day already passed: nothing to pay in advance.
+      expect(prepaidBox('Renta')).toBeNull();
+      expect(prepaidBox('Seguro')).not.toBeChecked();
+      expect(screen.getAllByText(b.prepaidLabel)).toHaveLength(2);
+      await user.click(prepaidBox('Internet')!);
+
+      // No longer pending, still spent; it stays on its day.
+      expect(await screen.findByText(b.pendingFromToday('$3,000.00'))).toBeVisible();
+      expect(prepaidBox('Internet')).toBeChecked();
+      const table = screen.getByRole('table', { name: b.fixedDaysCaption });
+      const rows = within(table)
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => [...row.children].map((cell) => cell.textContent));
+      expect(rows).toEqual([
+        [`${b.chargeDay('2026-11-01')} · ${b.chargeDayPassed}Renta`, '$8,000.00', '$8,000.00'],
+        [`${b.chargeDay('2026-11-20')} · ${b.chargeDayPrepaid}Internet`, '$600.00', '$8,600.00'],
+        [`${b.chargeDay('2026-11-25')}Seguro`, '$3,000.00', '$11,600.00'],
+      ]);
+      expect(within(stat(b.expenses)).getByText('$11,600.00')).toBeVisible();
+      expect((await repository.getBudgetItem(internet.id))?.paidMonths).toEqual(['2026-11']);
+
+      // The next month it can be paid in advance again; the past month, no longer.
+      await user.click(screen.getByRole('link', { name: b.nextMonth }));
+      const december = formatMonth('2026-12');
+      await screen.findByRole('heading', { name: december });
+      expect(prepaidBox('Internet', december)).not.toBeChecked();
+      await user.click(screen.getByRole('link', { name: b.previousMonth }));
+      await user.click(screen.getByRole('link', { name: b.previousMonth }));
+      await screen.findByRole('heading', { name: formatMonth('2026-10') });
+      expect(prepaidBox('Internet', formatMonth('2026-10'))).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows what will be left when the year ends', async () => {
     const repository = createTestRepository();
     await seedBudget(repository);

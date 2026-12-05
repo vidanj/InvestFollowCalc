@@ -4,6 +4,7 @@ import {
   canMarkPaid,
   canSkip,
   MAX_DUE_DAY,
+  scheduledIn,
   startingIn,
   validateBudgetItem,
   type BudgetItem,
@@ -36,7 +37,7 @@ export interface BudgetItemFormValues {
   dueDay: string;
   /** Months marked as skipped from the month list; not edited here, only carried along. */
   skippedMonths: YearMonth[];
-  /** Months marked as already paid from the month list; not edited here, only carried along. */
+  /** Months marked as paid from the month list; not edited here, only carried along. */
   paidMonths: YearMonth[];
 }
 
@@ -140,27 +141,33 @@ export function parseBudgetItemForm(
   const dueDay = canHaveDueDay(values) ? parseDueDay(values.dueDay) : undefined;
   if (dueDay === null) errors.dueDay = strings.errors.invalidDueDay;
   if (Object.keys(errors).length > 0 || amount === null) return { ok: false, errors };
-  // Kept only while the item can still be marked as paid (monthly expenses without a day).
-  const keepPaid = canMarkPaid({
+
+  const schedule = {
+    month,
+    repeat: values.repeat,
+    ...(weekly ? { firstDate: values.firstDate } : {}),
+    ...(withEnd ? { endMonth: values.endMonth } : {}),
+  };
+  // Kept while the item can still be marked as paid (monthly expenses, yearly ones with a day),
+  // only in the months it is still charged.
+  const payable = canMarkPaid({
     kind: values.kind,
     repeat: values.repeat,
     dueDay: typeof dueDay === 'number' ? dueDay : undefined,
   });
+  const paidMonths = payable ? values.paidMonths.filter((m) => scheduledIn(schedule, m) > 0) : [];
 
   const base = {
     name: values.name.trim(),
     amount,
     currency: values.currency,
-    month,
-    repeat: values.repeat,
-    ...(weekly ? { firstDate: values.firstDate } : {}),
-    ...(withEnd ? { endMonth: values.endMonth } : {}),
+    ...schedule,
     ...(typeof dueDay === 'number' ? { dueDay } : {}),
     // Kept only while the item can still skip months (monthly or weekly expenses).
     ...(canSkip(values) && values.skippedMonths.length > 0
       ? { skippedMonths: values.skippedMonths }
       : {}),
-    ...(keepPaid && values.paidMonths.length > 0 ? { paidMonths: values.paidMonths } : {}),
+    ...(paidMonths.length > 0 ? { paidMonths } : {}),
   };
   const parsed: BudgetItemDraft =
     values.kind === 'income'

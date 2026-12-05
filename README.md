@@ -56,6 +56,9 @@ muestra:
 - **"Ya lo pagué":** si un gasto mensual no tiene día fijo porque lo pagas en días distintos,
   márcalo en la lista cuando lo pagues; sigue contando en tus gastos, pero deja de aparecer en lo que
   falta por cobrarse ese mes.
+- **"Pago adelantado":** si un gasto mensual o anual tiene día del cargo y lo pagas antes de ese
+  día, márcalo en la lista; igual que "Ya lo pagué", deja de aparecer en lo que falta por cobrarse
+  y en la tabla por día se queda en su día como "pagado por adelantado".
 - **Aportaciones desde el presupuesto:** al registrar una aportación (o un retiro) en tu
   portafolio, marca "Sale de mi presupuesto del mes" y se agrega sola como gasto de _Inversión_ (o
   como ingreso), sin capturarla dos veces. Se actualiza o elimina junto con el movimiento.

@@ -69,9 +69,10 @@ interface BudgetItemBase {
    */
   skippedMonths?: YearMonth[];
   /**
-   * Monthly expenses without a charge day only: months the user marked as already paid (paid on
-   * a different day each month, so the app cannot tell on its own). They still count that month;
-   * they only stop being pending. Never a month that is also in `skippedMonths`.
+   * Monthly expenses, and yearly ones with a charge day: months the user marked as paid. Without
+   * a day, "already paid" (paid on a different day each month, so the app cannot tell on its
+   * own); with one, "paid in advance" (before its day). They still count that month; they only
+   * stop being pending. Never a month that is also in `skippedMonths`.
    */
   paidMonths?: YearMonth[];
   /**
@@ -165,16 +166,29 @@ export function isActiveIn(item: Schedule, month: YearMonth): boolean {
 }
 
 /**
- * Only monthly expenses without a charge day can be marked as already paid in a month: the rest
- * have their dates, and a dated charge passes on its own.
+ * Monthly expenses can be marked as paid in a month: "already paid" without a charge day, "paid
+ * in advance" with one. Yearly expenses only with a charge day. Weekly ones have their dates and
+ * cannot.
  */
 export function canMarkPaid(item: Pick<BudgetItem, 'kind' | 'repeat' | 'dueDay'>): boolean {
-  return item.kind === 'expense' && item.repeat === 'monthly' && item.dueDay === undefined;
+  if (item.kind !== 'expense') return false;
+  return item.repeat === 'monthly' || (item.repeat === 'yearly' && item.dueDay !== undefined);
 }
 
-/** The user marked this item as already paid in `month`. */
+/** The user marked this item as paid in `month`. */
 export function isPaidIn(item: Payable, month: YearMonth): boolean {
   return canMarkPaid(item) && (item.paidMonths?.includes(month) ?? false);
+}
+
+/**
+ * Whether to offer marking `item` as paid in `month` (where it is due) as of `today`: without a
+ * charge day ("already paid"), always; with one ("paid in advance"), only until its day passes,
+ * or while it is marked so it can be cleared.
+ */
+export function offersPaidMark(item: Payable, month: YearMonth, today: IsoDate): boolean {
+  if (!canMarkPaid(item)) return false;
+  if (item.dueDay === undefined || isPaidIn(item, month)) return true;
+  return compareIsoDates(withDay(`${month}-01`, item.dueDay), today) >= 0;
 }
 
 /** `months` with `month` added (`include`) or removed, sorted; `undefined` when none remain. */
@@ -410,8 +424,9 @@ export interface ChargeDay {
   /** `null`: repeating expenses without a charge day, counted from the 1st. */
   date: IsoDate | null;
   /**
-   * Charges without a day that the user marked as already paid this month: listed first and no
-   * longer pending. A dated day is never `paid` (it passes on its own).
+   * Charges the user marked as paid this month, no longer pending: without a day ("already
+   * paid"), or before their day ("paid in advance"). Each goes in its own row, before the
+   * charges of the same day (or without a day) that are not marked. Credit payments never are.
    */
   paid: boolean;
   /** Largest first. */
@@ -428,56 +443,57 @@ function chargeDatesIn(item: BudgetItem, month: YearMonth): (IsoDate | null)[] {
   return [item.dueDay === undefined ? null : withDay(`${month}-01`, item.dueDay)];
 }
 
+/** Charges without a day first, then by date; within the same day, the paid ones first. */
+function compareChargeGroups(
+  a: Pick<ChargeDay, 'date' | 'paid'>,
+  b: Pick<ChargeDay, 'date' | 'paid'>,
+): number {
+  if (a.date === b.date) return Number(b.paid) - Number(a.paid);
+  if (a.date === null) return -1;
+  if (b.date === null) return 1;
+  return compareIsoDates(a.date, b.date);
+}
+
 /**
  * The month's fixed charges day by day, with the running total the account needs before each
- * day: charges without a day first (counted from the 1st; those marked as paid before the rest),
- * then by date. The last running total is the month's `fixedCharges`.
+ * day: charges without a day first (counted from the 1st), then by date. Charges marked as paid
+ * keep their place, in their own row before the rest of that day. The last running total is the
+ * month's `fixedCharges`.
  */
 export function fixedChargeDays(
   summary: Pick<MonthSummary, 'month' | 'expenseItems' | 'credits'>,
 ): ChargeDay[] {
-  const paidUndated: FixedCharge[] = [];
-  const undated: FixedCharge[] = [];
-  const dated = new Map<IsoDate, FixedCharge[]>();
-  const add = (date: IsoDate | null, charge: FixedCharge) => {
-    if (date === null) undated.push(charge);
-    else dated.set(date, [...(dated.get(date) ?? []), charge]);
+  const groups = new Map<string, Pick<ChargeDay, 'date' | 'paid' | 'charges'>>();
+  const add = (date: IsoDate | null, paid: boolean, charge: FixedCharge) => {
+    const key = `${date ?? 'undated'}|${paid ? 'paid' : 'due'}`;
+    const group = groups.get(key);
+    if (group) group.charges.push(charge);
+    else groups.set(key, { date, paid, charges: [charge] });
   };
   for (const { item } of summary.expenseItems) {
     if (item.repeat === 'none') continue;
     const paid = isPaidIn(item, summary.month);
     for (const date of chargeDatesIn(item, summary.month)) {
-      const charge: FixedCharge = {
+      add(date, paid, {
         name: item.name,
         amount: item.amount,
         source: { kind: 'item', id: item.id },
-      };
-      if (paid)
-        paidUndated.push(charge); // only undated items can be paid
-      else add(date, charge);
+      });
     }
   }
   for (const credit of summary.credits) {
     for (const { date, amount } of credit.charges) {
-      add(date, { name: credit.name, amount, source: { kind: 'credit', id: credit.creditId } });
+      const source = { kind: 'credit', id: credit.creditId } as const;
+      add(date, false, { name: credit.name, amount, source });
     }
   }
 
-  const groups: Pick<ChargeDay, 'date' | 'paid' | 'charges'>[] = [
-    { date: null, paid: true, charges: paidUndated },
-    { date: null, paid: false, charges: undated },
-    ...[...dated]
-      .sort(([a], [b]) => compareIsoDates(a, b))
-      .map(([date, charges]) => ({ date, paid: false, charges })),
-  ];
   let cumulative = 0;
-  return groups
-    .filter((group) => group.charges.length > 0)
-    .map(({ date, paid, charges }) => {
-      const amount = sum(charges.map((c) => c.amount));
-      cumulative += amount;
-      return { date, paid, charges: charges.sort(byAmountDesc), amount, cumulative };
-    });
+  return [...groups.values()].sort(compareChargeGroups).map(({ date, paid, charges }) => {
+    const amount = sum(charges.map((c) => c.amount));
+    cumulative += amount;
+    return { date, paid, charges: charges.sort(byAmountDesc), amount, cumulative };
+  });
 }
 
 /** A dated charge day before `today` already passed; charges without a day never count as passed. */

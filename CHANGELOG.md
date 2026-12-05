@@ -36,6 +36,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 - **"Ya lo pagué"**: un gasto mensual sin día del cargo (que pagas en días distintos cada mes) se
   marca como pagado en la lista del mes; sigue contando en tus gastos, pero ya no en lo que falta
   por cobrarse, y en la tabla por día aparece como "ya pagado". Se excluye con "No lo pago este mes".
+- **"Pago adelantado"**: un gasto mensual o anual con día del cargo que pagas antes de ese día se
+  marca en la lista del mes (la casilla aparece mientras el día no ha pasado). Igual que "Ya lo
+  pagué", sigue contando en tus gastos pero ya no en lo que falta por cobrarse; en la tabla por día
+  se queda en su día como "pagado por adelantado".
 - **Tu año**: ingresos, gastos y lo que quedará al cierre, registrado y proyectado.
 - **Inversión sugerida** (porcentaje de los ingresos, sin pasar de lo que queda) con proyección a
   1, 3, 5 y 10 años usando el rendimiento real del portafolio, de una cuenta o una tasa escrita.

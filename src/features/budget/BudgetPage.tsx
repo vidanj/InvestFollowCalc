@@ -19,9 +19,9 @@ import {
   pendingCharges,
   summarizeMonth,
   summarizeYear,
-  canMarkPaid,
   canSkip,
   isPaidIn,
+  offersPaidMark,
   type BudgetData,
   type ChargeDay,
   type ExpenseItem,
@@ -103,7 +103,7 @@ function entryDetail({ item, times }: MonthEntry): string {
   return item.kind === 'expense' ? `${t.categories[item.category]} · ${when}` : when;
 }
 
-/** A per-month checkbox of an expense: "not paid this month" or "already paid". */
+/** A per-month checkbox of an expense: "not paid this month", "already paid" or "paid in advance". */
 interface MonthMark {
   label: string;
   checked: boolean;
@@ -251,9 +251,10 @@ function ChargeDaysTable({ days, money, today }: ChargeDaysTableProps) {
           {days.map((day) => {
             const passed = today !== null && chargeDayPassed(day, today);
             const done = passed || day.paid;
+            const paidLabel = day.date === null ? t.chargeDayPaid : t.chargeDayPrepaid;
             return (
               <tr
-                key={day.date ?? (day.paid ? 'undated-paid' : 'undated')}
+                key={`${day.date ?? 'undated'}-${day.paid ? 'paid' : 'due'}`}
                 className={`border-t border-slate-100 dark:border-slate-800 ${done ? 'text-slate-500 dark:text-slate-400' : ''}`}
               >
                 <th scope="row" className="px-3 py-2 text-left align-top font-normal">
@@ -262,7 +263,7 @@ function ChargeDaysTable({ days, money, today }: ChargeDaysTableProps) {
                     {done && (
                       <span className="text-xs font-normal">
                         {' '}
-                        · {day.paid ? t.chargeDayPaid : t.chargeDayPassed}
+                        · {day.paid ? paidLabel : t.chargeDayPassed}
                       </span>
                     )}
                   </span>
@@ -350,7 +351,8 @@ function CurrencyBudget({
     ...summary.expenseItems.map((entry) => ({ entry, skipped: false })),
     ...summary.skippedItems.map((entry) => ({ entry, skipped: true })),
   ].sort((a, b) => b.entry.amount - a.entry.amount);
-  // "Not paid this month" and "already paid" exclude each other: checking one clears the other.
+  // "Not paid this month" and "paid" exclude each other: checking one clears the other. A charge
+  // with a day is "paid in advance", offered until its day passes.
   const monthMarks = (item: ExpenseItem, skipped: boolean): MonthMark[] => [
     ...(canSkip(item)
       ? [
@@ -364,12 +366,15 @@ function CurrencyBudget({
           },
         ]
       : []),
-    ...(canMarkPaid(item)
+    ...(offersPaidMark(item, month, today)
       ? [
           {
-            label: t.paidLabel,
+            label: item.dueDay === undefined ? t.paidLabel : t.prepaidLabel,
             checked: isPaidIn(item, month),
-            ariaLabel: t.paidAria(item.name, formatMonth(month)),
+            ariaLabel: (item.dueDay === undefined ? t.paidAria : t.prepaidAria)(
+              item.name,
+              formatMonth(month),
+            ),
             onChange: (paid: boolean) => {
               void repository.setPaid(item.id, month, paid);
             },

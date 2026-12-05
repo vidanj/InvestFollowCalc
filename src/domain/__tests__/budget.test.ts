@@ -13,6 +13,7 @@ import {
   monthlyTotals,
   isSkippedIn,
   occurrencesIn,
+  offersPaidMark,
   pendingCharges,
   scheduledIn,
   startingIn,
@@ -245,16 +246,45 @@ describe('skipping a month', () => {
 describe('marking a month as paid', () => {
   const gym = expense('Gimnasio', 500, 'health', { paidMonths: ['2026-11'] });
 
-  it('applies only to monthly expenses without a charge day', () => {
+  it('applies to monthly expenses, and to yearly ones with a charge day', () => {
     expect(isPaidIn(gym, '2026-11')).toBe(true);
     expect(isPaidIn(gym, '2026-12')).toBe(false);
     expect(canMarkPaid(gym)).toBe(true);
-    expect(canMarkPaid({ ...gym, dueDay: 5 })).toBe(false);
-    expect(canMarkPaid({ ...gym, repeat: 'weekly' })).toBe(false);
+    // With a charge day: paid in advance.
+    expect(canMarkPaid({ ...gym, dueDay: 5 })).toBe(true);
+    expect(canMarkPaid({ ...gym, repeat: 'yearly', dueDay: 5 })).toBe(true);
+    expect(isPaidIn({ ...gym, dueDay: 5 }, '2026-11')).toBe(true);
     expect(canMarkPaid({ ...gym, repeat: 'yearly' })).toBe(false);
+    expect(canMarkPaid({ ...gym, repeat: 'weekly' })).toBe(false);
     expect(canMarkPaid({ ...gym, repeat: 'none' })).toBe(false);
     expect(canMarkPaid(income('Sueldo', 1))).toBe(false);
-    expect(isPaidIn({ ...gym, dueDay: 5 }, '2026-11')).toBe(false);
+    expect(isPaidIn({ ...gym, repeat: 'yearly' }, '2026-11')).toBe(false);
+  });
+
+  it('offers "paid in advance" only until the charge day passes, or while it is marked', () => {
+    const rent = expense('Renta', 8_000, 'housing', { dueDay: 15 });
+    expect(offersPaidMark(rent, '2026-11', '2026-11-14')).toBe(true);
+    expect(offersPaidMark(rent, '2026-11', '2026-11-15')).toBe(true); // the day itself
+    expect(offersPaidMark(rent, '2026-11', '2026-11-16')).toBe(false);
+    expect(offersPaidMark(rent, '2026-12', '2026-11-16')).toBe(true); // a later month
+    expect(offersPaidMark(rent, '2026-10', '2026-11-01')).toBe(false); // an earlier month
+    // Already marked: still offered, so it can be cleared.
+    const prepaid = { ...rent, paidMonths: ['2026-11'] };
+    expect(offersPaidMark(prepaid, '2026-11', '2026-11-16')).toBe(true);
+    expect(offersPaidMark(prepaid, '2026-10', '2026-11-16')).toBe(false);
+    // Day 31 falls on November 30.
+    expect(offersPaidMark({ ...rent, dueDay: 31 }, '2026-11', '2026-11-30')).toBe(true);
+    expect(offersPaidMark({ ...rent, dueDay: 31 }, '2026-11', '2026-12-01')).toBe(false);
+    const insurance = { ...rent, repeat: 'yearly' as const, dueDay: 20 };
+    expect(offersPaidMark(insurance, '2026-11', '2026-11-20')).toBe(true);
+    expect(offersPaidMark(insurance, '2026-11', '2026-11-21')).toBe(false);
+    // Without a day ("already paid"): in any month.
+    expect(offersPaidMark(gym, '2026-10', '2026-11-16')).toBe(true);
+    expect(offersPaidMark(gym, '2026-12', '2026-11-16')).toBe(true);
+    // Never on what cannot be marked.
+    expect(offersPaidMark({ ...rent, repeat: 'none' }, '2026-12', '2026-11-16')).toBe(false);
+    expect(offersPaidMark({ ...gym, repeat: 'yearly' }, '2026-12', '2026-11-16')).toBe(false);
+    expect(offersPaidMark(income('Sueldo', 1), '2026-12', '2026-11-16')).toBe(false);
   });
 
   it('still counts in every total: it was spent', () => {
@@ -426,6 +456,44 @@ describe('fixed charges by day', () => {
       amount: cents(500),
     });
   });
+
+  it('keeps a charge paid in advance on its day, in its own row, no longer pending', () => {
+    const prepaid = november.map((item) =>
+      item.id === 'Música' || item.id === 'Seguro' ? { ...item, paidMonths: ['2026-11'] } : item,
+    );
+    const [withPrepaid] = summarizeMonth({ ...novemberData, items: prepaid }, '2026-11');
+    const prepaidDays = fixedChargeDays(withPrepaid!);
+    const rowsOf = (date: string) =>
+      prepaidDays
+        .filter((d) => d.date === date)
+        .map((d) => [d.paid, d.charges.map((c) => c.name), d.amount, d.cumulative]);
+    // On its day, before what is still due that day; the running total does not change.
+    expect(rowsOf('2026-11-05')).toEqual([
+      [true, ['Música'], cents(150), cents(9_150)],
+      [false, ['Streaming'], cents(299), cents(9_449)],
+    ]);
+    expect(rowsOf('2026-11-20')).toEqual([
+      [true, ['Seguro'], cents(3_000), cents(14_949)],
+      [false, ['Gasolina'], cents(500), cents(15_449)],
+    ]);
+    // Still part of the month's expenses and fixed charges: it was spent.
+    expect(withPrepaid).toMatchObject({
+      expenses: summary?.expenses,
+      fixedCharges: summary?.fixedCharges,
+    });
+    expect(prepaidDays.at(-1)?.cumulative).toBe(withPrepaid?.fixedCharges);
+    // No longer pending, even before its day.
+    expect(pendingCharges(prepaidDays, '2026-11-01')).toBe(cents(16_549 - 150 - 3_000));
+    expect(pendingCharges(prepaidDays, '2026-11-15')).toBe(
+      cents(500 + 1_000 + 500 + 500 + 500 + 600),
+    );
+    // The next month it is due again.
+    const [december] = summarizeMonth({ ...novemberData, items: prepaid }, '2026-12');
+    expect(fixedChargeDays(december!).find((d) => d.date === '2026-12-05')).toMatchObject({
+      paid: false,
+      amount: cents(449),
+    });
+  });
 });
 
 describe('summarizeMonth', () => {
@@ -577,10 +645,14 @@ describe('validateBudgetItem', () => {
     ]);
   });
 
-  it('accepts paid months only on monthly expenses without a charge day, never skipped', () => {
+  it('accepts paid months on monthly expenses and yearly ones with a day, never skipped', () => {
     expect(validateBudgetItem({ ...draft, paidMonths: ['2026-03', '2026-05'] })).toEqual([]);
     expect(
       validateBudgetItem({ ...draft, skippedMonths: ['2026-04'], paidMonths: ['2026-03'] }),
+    ).toEqual([]);
+    expect(validateBudgetItem({ ...draft, dueDay: 5, paidMonths: ['2026-03'] })).toEqual([]);
+    expect(
+      validateBudgetItem({ ...draft, repeat: 'yearly', dueDay: 5, paidMonths: ['2027-01'] }),
     ).toEqual([]);
     for (const paidMonths of [[], ['2026-05', '2026-03'], ['2026-03', '2026-03'], ['2026-13']]) {
       expect(validateBudgetItem({ ...draft, paidMonths }), String(paidMonths)).toEqual([
@@ -590,8 +662,7 @@ describe('validateBudgetItem', () => {
     const paidMonths = ['2026-03'];
     const weekly = { ...draft, repeat: 'weekly' as const, firstDate: '2026-01-07' };
     for (const item of [
-      { ...draft, dueDay: 5, paidMonths },
-      { ...draft, repeat: 'yearly' as const, paidMonths },
+      { ...draft, repeat: 'yearly' as const, paidMonths }, // yearly without a day
       { ...draft, repeat: 'none' as const, paidMonths },
       { ...weekly, paidMonths },
       { ...draft, skippedMonths: ['2026-03'], paidMonths }, // the same month, skipped
